@@ -117,30 +117,59 @@ PYTHONPATH=backend pytest -q backend/tests
 
 Use only on systems and networks you own or have explicit permission to monitor. The project is designed for defensive monitoring and learning.
 
-## NetSentinel AI v2 networking features
+## Oracle Database support
 
-The v2 upgrade adds five portfolio-focused networking capabilities:
+NetSentinel AI supports **SQLite, PostgreSQL, and Oracle Database** through the same SQLAlchemy persistence layer. SQLite remains the zero-setup default, so Oracle is optional and does not break local/demo usage.
 
-1. **Live packet capture** using Scapy with selectable network interfaces. Live capture may require Administrator/root privileges. Safe demo mode remains available.
-2. **PCAP/PCAPNG offline analysis** so Wireshark captures can be uploaded and passed through the same detection pipeline.
-3. **DNS, protocol, connection and top-talker analytics** for practical traffic visibility.
-4. **Enhanced intrusion rules** for port scans, SYN-flood-like traffic, high-rate DoS/DDoS patterns, sensitive services and repeated authentication/brute-force-like connection attempts.
-5. **WebSocket event streaming** so the SOC dashboard refreshes immediately when new telemetry is processed.
+### Why Oracle fits this project
 
-### Live capture
+Oracle can persist structured SOC/network telemetry such as network events, source/destination IPs, ports, protocol metadata, ML/rule scores, severity, labels, and detection reasons. This makes the database integration part of the actual monitoring pipeline rather than a disconnected demo.
 
-```bash
-# Start the API first, then use the dashboard or:
-curl -X POST "http://localhost:8000/api/capture/start?mode=live"
-```
+### Option A — Oracle Free locally with Docker
 
-On Windows, run the terminal as Administrator and install Npcap if Scapy cannot access the interface. On Linux/macOS, packet capture may require elevated capture permissions. Use `mode=demo` when raw capture is unavailable.
-
-### PCAP analysis
+1. Copy `.env.example` to `.env` and choose strong local passwords.
+2. Start Oracle Free:
 
 ```bash
-curl -X POST http://localhost:8000/api/pcap/analyze \
-  -F "file=@sample.pcap"
+docker compose --profile oracle up -d oracle
 ```
 
-Only analyze traffic/captures you own or are authorized to inspect.
+3. For a backend running directly on your host, remove/comment `DATABASE_URL` and set:
+
+```env
+DATABASE_PROVIDER=oracle
+ORACLE_USER=netsentinel
+ORACLE_PASSWORD=your_password
+ORACLE_HOST=localhost
+ORACLE_PORT=1521
+ORACLE_SERVICE=FREEPDB1
+```
+
+4. Install dependencies and start FastAPI:
+
+```bash
+pip install -r backend/requirements.txt
+uvicorn app.main:app --app-dir backend --reload
+```
+
+The application creates the `network_events` table through SQLAlchemy when it starts. The `/health` endpoint reports the active database provider and whether a test query succeeds.
+
+### Option B — Existing Oracle server / Oracle Cloud
+
+Use the same environment variables with the host, port, service name, username, and password supplied for that database. You can alternatively set a complete SQLAlchemy URL:
+
+```env
+DATABASE_URL=oracle+oracledb://USER:PASSWORD@HOST:1521/?service_name=SERVICE_NAME
+```
+
+An explicit `DATABASE_URL` takes precedence over `DATABASE_PROVIDER` and the `ORACLE_*` settings.
+
+### Oracle implementation details
+
+- Driver: `python-oracledb` (thin mode; no Oracle Instant Client is required for normal TCP connections)
+- ORM/persistence: SQLAlchemy 2
+- Connection health: Oracle uses `SELECT 1 FROM DUAL`
+- Connection pooling: configurable with `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, and `DB_POOL_RECYCLE`
+- Existing SQLite/PostgreSQL support remains available
+
+Do not commit real database passwords. Keep credentials in `.env` locally or in the secret manager/environment configuration of the deployment platform.

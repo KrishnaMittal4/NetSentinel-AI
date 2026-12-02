@@ -3,19 +3,54 @@ services:
     build: .
     ports: ["8000:8000"]
     environment:
-      DATABASE_URL: postgresql+psycopg://netsentinel:netsentinel@db:5432/netsentinel
-    depends_on: [db]
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://netsentinel:netsentinel@db:5432/netsentinel}
+      DATABASE_PROVIDER: ${DATABASE_PROVIDER:-postgresql}
+      ORACLE_USER: ${ORACLE_USER:-netsentinel}
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:-netsentinel}
+      ORACLE_HOST: ${ORACLE_HOST:-oracle}
+      ORACLE_PORT: ${ORACLE_PORT:-1521}
+      ORACLE_SERVICE: ${ORACLE_SERVICE:-FREEPDB1}
+    depends_on:
+      db:
+        condition: service_healthy
+
   db:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: netsentinel
       POSTGRES_USER: netsentinel
       POSTGRES_PASSWORD: netsentinel
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U netsentinel -d netsentinel"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     volumes: ["pgdata:/var/lib/postgresql/data"]
+
+  # Optional Oracle Free service for local learning/testing.
+  # Start it with: docker compose --profile oracle up -d oracle
+  # Then run the API locally with DATABASE_PROVIDER=oracle and DATABASE_URL unset.
+  oracle:
+    profiles: ["oracle"]
+    image: gvenzl/oracle-free:23-slim
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_SYS_PASSWORD:-Oracle12345}
+      APP_USER: ${ORACLE_USER:-netsentinel}
+      APP_USER_PASSWORD: ${ORACLE_PASSWORD:-netsentinel}
+    ports: ["1521:1521"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    volumes: ["oracledata:/opt/oracle/oradata"]
+
   dashboard:
     image: nginx:alpine
     ports: ["8080:80"]
     volumes: ["./frontend:/usr/share/nginx/html:ro"]
     depends_on: [api]
+
 volumes:
   pgdata:
+  oracledata:
